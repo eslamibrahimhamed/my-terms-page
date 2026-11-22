@@ -10,12 +10,14 @@
     --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #667085;
     --line: #e3e6ea; --accent: #2f6fde; --code: #f1f3f6; --danger: #c4372d;
     --accent-sub: #0f8a6c; --note: #a8650a; --accent-sec: #7b4bd1;
+    --studied-card: #eaf7f0; --studied-border: #2b9468; --studied-control: #d6efdf; --studied-text: #17643f;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #14161a; --card: #1d2026; --text: #e7e9ee; --muted: #9aa3b2;
       --line: #2c3038; --accent: #6c9cf0; --code: #262a31; --danger: #ef6b61;
       --accent-sub: #2f9e7c; --note: #e3b341; --accent-sec: #8a63d2;
+      --studied-card: #193127; --studied-border: #4cc49a; --studied-control: #254a39; --studied-text: #b6f3d3;
     }
   }
   * { box-sizing: border-box; }
@@ -38,11 +40,14 @@
   .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 24px 0 12px; }
   .tools input { flex: 1; min-width: 180px; }
   .term { margin-bottom: 12px; }
-  .term h2 { font-size: 18px; margin: 0; text-align: right; }
-  .term summary { cursor: pointer; list-style: none; }
+  .term.studied { background: var(--studied-card); border-color: var(--studied-border); }
+  .term h2 { flex: 1; min-width: 0; font-size: 18px; margin: 0; text-align: right; }
+  .term summary { display: flex; align-items: center; gap: 12px; cursor: pointer; list-style: none; }
   .term summary::-webkit-details-marker { display: none; }
   .term h2::before { content: '▸ '; color: var(--muted); }
   .term[open] h2::before { content: '▾ '; }
+  .study-toggle { flex: none; padding: 4px 10px; font-size: 13px; white-space: nowrap; }
+  .study-toggle[aria-pressed="true"] { background: var(--studied-control); border-color: var(--studied-border); color: var(--studied-text); }
   .term p { margin: 6px 0 0; white-space: pre-wrap; }
   pre { background: var(--code); padding: 10px; border-radius: 8px; margin: 8px 0 0; white-space: pre-wrap; direction: ltr; text-align: left; }
   .code { position: relative; margin: 8px 0 0; }
@@ -443,14 +448,29 @@
     }
 
     for (const t of shown) {
-      const card = el('details', { className: 'term' });
+      const card = el('details', { className: t.studied ? 'term studied' : 'term' });
+      card.dataset.termId = String(t.id);
       // "english — عربي": the Arabic half gets its own RTL direction, so "بالـ AI" keeps its word order
       const cut = t.term.indexOf(' — ');
       const title = el('h2', { dir: 'ltr' }, cut < 0 ? t.term : t.term.slice(0, cut + 3));
       if (cut >= 0) title.append(el('bdi', { dir: 'rtl' }, t.term.slice(cut + 3)));
       if (t.category) title.append(el('span', { className: 'tag' }, t.subcategory ? `${t.category} › ${t.subcategory}` : t.category));
       const summary = el('summary');
-      summary.append(title);
+      const studyToggle = el('button', { type: 'button', className: 'study-toggle' }, t.studied ? '☑ ذاكرته' : '☐ ذاكرته');
+      studyToggle.setAttribute('aria-pressed', String(Boolean(t.studied)));
+      studyToggle.onclick = async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const wasOpen = card.open;
+        const scrollY = window.scrollY;
+        const saved = await commit(`${t.studied ? 'unmark' : 'study'}: ${t.term}`, (all) =>
+          all.map((item) => item.id === t.id ? { ...item, studied: !item.studied } : item));
+        if (!saved) return;
+        const updatedCard = [...list.children].find((item) => item.dataset.termId === String(t.id));
+        if (updatedCard) updatedCard.open = wasOpen;
+        window.scrollTo(0, scrollY);
+      };
+      summary.append(title, studyToggle);
       card.append(summary, rich('p', { dir: 'auto' }, t.meaning));
       if (t.code) card.append(codeBlock(t.code));
       if (t.interview?.length) {
